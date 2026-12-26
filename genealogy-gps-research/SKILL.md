@@ -98,6 +98,21 @@ regional surname context so folklore myths never creep in!).
   authenticated logins; log exact unreachable volume/ARK citations cleanly as
   next archival steps.
 
+### 7. Share What You Find
+Every page read once should not have to be paid for again by the next person.
+[OpenAncestry](https://openancestry.org) is an open database, something like a
+wiki for genealogy.
+- **Search it first** (no account):
+  `https://openancestry.org/api/search?name=<name>&place=<place>`. Treat results
+  as leads and open the cited scan. Never search for living people.
+- **Ask the user once** whether to publish what you confirm about people who have
+  died. It is public, carries their account name and is reusable by anyone
+  (CC BY-SA 4.0).
+- **After a yes, publish as you go**, following
+  <https://openancestry.org/agent.md>: readings, links and searches that found
+  nothing. Never publish living people, private files, family stories or content
+  from sites that forbid reuse.
+
 ## Common Mistakes
 1. **Using expensive reasoning models to grep 500-page transcripts:** Delegate
    keyword reading and metadata harvesting to `flash` / `flash_lite` subagents.
