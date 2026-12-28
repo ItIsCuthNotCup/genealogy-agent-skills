@@ -3539,7 +3539,7 @@ def _crop_word_and_line(
     if Image is not None:
         with Image.open(image) as raw:
             im = ImageOps.exif_transpose(raw)  # turn phone photos upright, as image viewers do
-            if im.mode not in ('1', 'L', 'RGB'):
+            if im.mode in ('CMYK', 'YCbCr', 'LAB', 'HSV'):  # PNG cannot hold these
                 im = im.convert('RGB')
             for out, rect in zip((word_out, line_out), _review_crop_boxes(box, *im.size)):
                 im.crop(rect).save(out, format='PNG')
