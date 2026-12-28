@@ -1,14 +1,13 @@
 ---
 name: dna-genetic-genealogy-methodology
 description: >-
-  Evidence-first genetic genealogy methodology and Python toolkit combining
-  deterministic autosomal/X-DNA math with live zero-key YFull YTree JSON and
-  Zenodo/Poseidon/AADR ancient DNA queries: Shared cM Project v4.0 (HIR/FIR,
-  Double-Cousin, Half-vs-Full, Endogamy flags), Dana Leeds Method clustering
-  (70–400 cM with endogamy-hairball detection), exact X-DNA Ahnentafel
-  inheritance filtering (no two consecutive males), live Y-DNA phylogenetic
-  SNP/TMRCA lookups (YFull YTree), PhyloTree/HaploGrep mtDNA & Poseidon/AADR
-  deep-time context, WATO & mirror-tree workflows for adoptees/NPEs, and strict
+  Methodology and Python toolkit for interpreting test-match evidence alongside documents:
+  match-strength tables with likelihood buckets, Leeds-method clustering, exact
+  X-inheritance filtering, live haplogroup-tree and TMRCA lookups, deep-time reference
+  context, mirror-tree and WATO workflows for unknown parentage, and strict firewalls for
+  living matches, tribal enrollment and health prediction. Use when a DNA match list, a
+  shared-centimorgan figure or a haplogroup has to be reconciled with the paper trail
+  under the Genealogical Proof Standard.
   Living-Match Privacy, Tribal-Enrollment, and Anti-PGS Firewalls.
 ---
 

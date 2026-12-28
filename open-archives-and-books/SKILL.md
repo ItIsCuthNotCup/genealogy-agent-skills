@@ -10,7 +10,7 @@ description: >-
   documents 15 creative brick-wall discovery playbooks (FAN-club neighbors,
   reverse street-address searches, INS stamp decoding, statutory estate notices,
   Registry of Deeds fire-survivors, Italian surname micro-geolocation, and
-  Y-DNA/Leeds clustering).
+  Leeds match clustering).
 ---
 
 # Open European Archives, Official Gazettes, Full-Text Books & Brick-Wall Discovery

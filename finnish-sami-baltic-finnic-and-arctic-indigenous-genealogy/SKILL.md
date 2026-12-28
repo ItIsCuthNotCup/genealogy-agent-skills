@@ -14,7 +14,7 @@ description: >-
   Danish Rigsarkivet Greenlandic kirkebøger & censuses, Library of Congress
   Alaskan Russian Church Archives & WWII Unangax̂/Aleut evacuation, Canadian
   Inuit Disc Numbers & Project Surname, and strict Indigenous Sovereignty,
-  Living-Privacy & Anti-Commercial-DNA firewalls. Bundles a 100% stdlib
+  Living-Privacy & anti-commercial-testing firewalls. Bundles a 100% stdlib
   Python 3.10+ CLI with 4 verified live HTTP-200 APIs and 3 deterministic
   forensic/routing subcommands.
 ---

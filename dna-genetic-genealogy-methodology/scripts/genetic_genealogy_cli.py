@@ -2039,7 +2039,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 5. yfull-lookup (LIVE YFull YTree JSON)
     p_yf = sub.add_parser(
         'yfull-lookup',
-        help='LIVE lookup of YFull YTree JSON clade lineage, defining SNPs, formed/TMRCA ages & 95% CIs',
+        help='LIVE lookup of YFull YTree JSON clade lineage, defining SNPs, formed/TMRCA ages & 95%% CIs',
     )
     grp_yf = p_yf.add_mutually_exclusive_group(required=True)
     grp_yf.add_argument('--haplogroup', help='Exact YFull clade ID (e.g., R-U106, I-M253, J-M267)')

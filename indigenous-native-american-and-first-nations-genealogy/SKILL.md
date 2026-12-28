@@ -11,8 +11,7 @@ description: >-
   Generations (AIATSIS, Link-Up Services, live Find & Connect institutional
   locator CLI), Aotearoa New Zealand Māori Whakapapa & Māori Land Court Minute
   Books, and Latin American Indigenous padrones/tributos/libros de indios —
-  enforcing Tribal Sovereignty and an absolute firewall against commercial DNA
-  enrollment myths.
+  enforcing Tribal Sovereignty and an absolute firewall against commercial test-based enrollment myths.
 ---
 
 # Indigenous, Native American, First Nations, Stolen Generations & Māori Genealogy
