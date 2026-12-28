@@ -29,6 +29,11 @@ Subcommands:
                       chunks & JPEG APP1-APP13/APP15/COM segments), neutral anonymized copies,
                       SHA-256 chain-of-custody, zero-hint cross-provider blind review prompt,
                       and Zero-GenAI non-destructive scan cleanup rules.
+  uncertain-add       Queue a line with an unsure word ([?word], [a|b], [illegible]) for a person
+                      to read; optional word + full-line crops (Pillow or ImageMagick).
+  uncertain-list      List the queued words as JSON.
+  uncertain-sheet     Write one self-contained HTML review page with a command per reading.
+  uncertain-resolve   Record the reading that a person confirmed.
 
 100% Python 3.10+ stdlib-only (dependencies = []), UTF-8 JSON output.
 """
@@ -2399,6 +2404,37 @@ def main() -> None:
     )
     p_bl.add_argument('--output', default=None, help='Optional UTF-8 JSON chain-of-custody report output file path')
 
+    # 9. uncertain-* (Human Review Queue for Uncertain Handwriting)
+    p_ua = sub.add_parser(
+        'uncertain-add',
+        help='Queue a transcribed line with an unsure word so that a person reads the ink and decides',
+    )
+    p_ua.add_argument('--queue-dir', required=True, help='Folder for the queue and its crops (keep it out of public repos)')
+    p_ua.add_argument('--source-id', required=True, help='Your ID or citation for the record')
+    p_ua.add_argument('--image', required=True, help='Local scan of the page (never modified)')
+    p_ua.add_argument('--line', required=True, help='The line as read, with the unsure word marked: [?Kampen], [Miller|Muller], or [illegible]')
+    p_ua.add_argument('--readings', default='', help='Optional candidate readings, separated by | (default: taken from --line)')
+    p_ua.add_argument('--box', default='', help='Optional place of the word as x,y,w,h (all 0..1 = fractions of the page, else pixels)')
+    p_ua.add_argument('--note', default='', help='Optional note on the ink, the hand, or a local abbreviation')
+    p_ua.add_argument('--output', default=None, help='Optional UTF-8 JSON output file path')
+
+    p_ul = sub.add_parser('uncertain-list', help='List the words in a handwriting review queue')
+    p_us = sub.add_parser('uncertain-sheet', help='Write one self-contained HTML review page for the queued words')
+    p_us.add_argument('--html-out', default='', help='HTML path (default: review.html in --queue-dir)')
+    for p_u in (p_ul, p_us):
+        p_u.add_argument('--queue-dir', required=True, help='Folder given to uncertain-add')
+        p_u.add_argument('--status', default='open', choices=['open', 'resolved', 'all'], help='Which words to show (default: open)')
+        p_u.add_argument('--output', default=None, help='Optional UTF-8 JSON output file path')
+
+    p_ur = sub.add_parser('uncertain-resolve', help='Record the reading that a person confirmed for one queued word')
+    p_ur.add_argument('--queue-dir', required=True, help='Folder given to uncertain-add')
+    p_ur.add_argument('--id', required=True, help='Queue ID, e.g. U001')
+    p_ur.add_argument('--reading', required=True, help='What the person read, or "[illegible]"')
+    p_ur.add_argument('--verdict', default='confirmed', choices=['confirmed', 'alternate', 'still-illegible'], help='confirmed = a listed reading, alternate = something else')
+    p_ur.add_argument('--by', default='human reviewer', help='Who read it')
+    p_ur.add_argument('--note', default='', help='Optional reason for the reading')
+    p_ur.add_argument('--output', default=None, help='Optional UTF-8 JSON output file path')
+
     args = parser.parse_args()
     try:
         if args.command == 'convert-calendar':
@@ -2417,6 +2453,14 @@ def main() -> None:
             data = cmd_batch_htr_manifest(args)
         elif args.command == 'blind-htr-prep':
             data = cmd_blind_htr_prep(args)
+        elif args.command == 'uncertain-add':
+            data = cmd_uncertain_add(args)
+        elif args.command == 'uncertain-list':
+            data = cmd_uncertain_list(args)
+        elif args.command == 'uncertain-sheet':
+            data = cmd_uncertain_sheet(args)
+        elif args.command == 'uncertain-resolve':
+            data = cmd_uncertain_resolve(args)
         else:
             raise ValueError(f'Unknown command {args.command}')
         write_output(data, args.output)
@@ -3393,6 +3437,300 @@ def cmd_blind_htr_prep(args: argparse.Namespace) -> dict[str, Any]:
         'zero_hint_cross_provider_prompt': blind_prompt_template,
         'non_destructive_scan_cleanup_rules': zero_genai_cleanup_rules,
     }
+
+
+# =============================================================================
+# 9. Human Review Queue for Uncertain Handwriting (uncertain-add / -list / -sheet / -resolve)
+#    Contributed by @starl3xx, ported from github.com/starl3xx/ethical-genealogy-agent-kit
+# =============================================================================
+
+import base64 as _review_base64
+import contextlib as _review_contextlib
+import html as _review_html
+import shutil as _review_shutil
+import subprocess as _review_subprocess
+
+try:
+    import fcntl as _review_fcntl
+except ImportError:  # Windows
+    _review_fcntl = None  # type: ignore[assignment]
+
+# [?word] or [?word?] = one unsure reading, [a|b] = competing readings, [illegible] = unreadable ink
+_UNCERTAIN_TOKEN_RE = re.compile(
+    r'\[(?:\?[^\]\r\n]+|[^\]|\r\n]+\|[^\]\r\n]+|illegible(?::[^\]\r\n]+)?)\]',
+    re.IGNORECASE,
+)
+
+
+@_review_contextlib.contextmanager
+def _review_queue(queue_dir: str, write: bool = False):
+    """Yield the queue items under a file lock; save them on a clean exit when write=True."""
+    root = os.path.abspath(queue_dir)
+    qfile = os.path.join(root, 'queue.json')
+    if write:
+        os.makedirs(root, exist_ok=True)
+    elif not os.path.isfile(qfile):
+        raise ValueError(f'No review queue in {queue_dir}; add a word with uncertain-add first')
+    with open(os.path.join(root, 'queue.lock'), 'a+', encoding='utf-8') as lock:
+        if _review_fcntl is not None:
+            _review_fcntl.flock(lock.fileno(), _review_fcntl.LOCK_EX if write else _review_fcntl.LOCK_SH)
+        items: list[dict[str, Any]] = []
+        if os.path.isfile(qfile):
+            with open(qfile, encoding='utf-8') as fh:
+                items = json.load(fh)
+        yield items
+        if write:
+            tmp = qfile + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                json.dump(items, fh, ensure_ascii=False, indent=2)
+                fh.write('\n')
+            os.replace(tmp, qfile)
+
+
+def _readings_from_tokens(tokens: list[str]) -> list[str]:
+    readings: list[str] = []
+    for tok in tokens:
+        for part in tok[1:-1].split('|'):
+            word = part.strip().strip('?').strip()
+            if word and word not in readings and not re.match(r'illegible(:|$)', word, re.IGNORECASE):
+                readings.append(word)
+    return readings
+
+
+def _parse_review_box(spec: str) -> tuple[float, float, float, float]:
+    try:
+        x, y, w, h = (float(p) for p in spec.split(','))
+    except ValueError:
+        raise ValueError('--box needs four numbers: x,y,w,h (all 0..1 = fractions of the page, else pixels)') from None
+    if x < 0 or y < 0 or w <= 0 or h <= 0:
+        raise ValueError('--box needs x >= 0, y >= 0, w > 0, h > 0')
+    return x, y, w, h
+
+
+def _review_crop_boxes(
+    box: tuple[float, float, float, float], iw: int, ih: int
+) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    """Return (left, top, right, bottom) for the zoomed word and for the full line across the page."""
+    x, y, w, h = box
+    if max(box) <= 1.0:
+        x, y, w, h = x * iw, y * ih, w * iw, h * ih
+    if x >= iw or y >= ih:
+        raise ValueError(f'--box starts outside the {iw}x{ih} image')
+    w, h = max(8.0, w), max(8.0, h)
+
+    def span(start: float, size: float, pad: float, limit: int) -> tuple[int, int]:
+        lo = max(0, int(start - size * pad))
+        return lo, max(lo + 1, min(limit, int(start + size * (1 + pad))))
+
+    wx0, wx1 = span(x, w, 0.25, iw)
+    wy0, wy1 = span(y, h, 0.45, ih)
+    ly0, ly1 = span(y, h, 0.85, ih)
+    return (wx0, wy0, wx1, wy1), (0, ly0, iw, ly1)
+
+
+def _crop_word_and_line(
+    image: str, box: tuple[float, float, float, float], word_out: str, line_out: str
+) -> str:
+    """Write the two crops with Pillow or ImageMagick and name the tool used. Never touches the original scan."""
+    try:
+        from PIL import Image, ImageOps  # type: ignore
+    except ImportError:
+        Image = None
+    if Image is not None:
+        with Image.open(image) as raw:
+            im = ImageOps.exif_transpose(raw)  # turn phone photos upright, as image viewers do
+            if im.mode in ('CMYK', 'YCbCr', 'LAB', 'HSV'):  # PNG cannot hold these
+                im = im.convert('RGB')
+            for out, rect in zip((word_out, line_out), _review_crop_boxes(box, *im.size)):
+                im.crop(rect).save(out, format='PNG')
+        return 'pillow'
+
+    magick = _review_shutil.which('magick')
+    if not magick:
+        return ''
+    upright = [magick, f'{image}[0]', '-auto-orient']  # first page only, turned upright
+    dims = _review_subprocess.run(
+        [*upright, '-format', '%w %h', 'info:'], check=True, capture_output=True, text=True
+    ).stdout.split()
+    iw, ih = int(dims[0]), int(dims[1])
+    for out, (x0, y0, x1, y1) in zip((word_out, line_out), _review_crop_boxes(box, iw, ih)):
+        _review_subprocess.run(
+            [*upright, '-crop', f'{x1 - x0}x{y1 - y0}+{x0}+{y0}', '+repage', out],
+            check=True, capture_output=True,
+        )
+    return 'imagemagick'
+
+
+def cmd_uncertain_add(args: argparse.Namespace) -> dict[str, Any]:
+    """Queue one line with an unsure word, so that a person reads the ink and decides."""
+    tokens = _UNCERTAIN_TOKEN_RE.findall(args.line)
+    if not tokens:
+        raise ValueError('--line must mark the unsure word: [?Kampen], [Miller|Muller], or [illegible]')
+    if not os.path.isfile(args.image):
+        raise ValueError(f'--image not found: {args.image}')
+    with open(args.image, 'rb') as fh:
+        mime, _ = _htr_detect_magic(fh.read(512))
+    if not mime.startswith('image/'):
+        raise ValueError(f'--image is not a picture ({mime}); an archive error page may be saved under this name')
+    box = _parse_review_box(args.box) if args.box else None
+    given = [r.strip() for r in args.readings.split('|') if r.strip()]
+
+    with _review_queue(args.queue_dir, write=True) as items:
+        uid = f'U{len(items) + 1:03d}'
+        crops: dict[str, str] = {}
+        crop_status = 'NO_BOX_GIVEN'
+        if box:
+            names = {'word': f'{uid}-word.png', 'line': f'{uid}-line.png'}
+            root = os.path.abspath(args.queue_dir)
+            try:
+                tool = _crop_word_and_line(
+                    args.image, box, os.path.join(root, names['word']), os.path.join(root, names['line'])
+                )
+                crop_status = f'CROPPED_WITH_{tool.upper()}' if tool else 'NOT_CROPPED (needs Pillow or ImageMagick)'
+            except (OSError, _review_subprocess.CalledProcessError) as exc:  # queue the word all the same
+                tool, crop_status = '', f'NOT_CROPPED ({type(exc).__name__}: the image could not be read)'
+            crops = names if tool else {}
+        item = {
+            'id': uid,
+            'source_id': args.source_id,
+            'image': os.path.basename(args.image),
+            'line': args.line.strip(),
+            'readings': given or _readings_from_tokens(tokens),
+            'note': args.note,
+            'crops': crops,
+            'status': 'open',
+        }
+        items.append(item)
+    return {'tool': 'uncertain-add', 'queue_dir': args.queue_dir, 'crop_status': crop_status, 'item': item}
+
+
+def cmd_uncertain_list(args: argparse.Namespace) -> dict[str, Any]:
+    with _review_queue(args.queue_dir) as items:
+        shown = [it for it in items if args.status in ('all', it['status'])]
+    return {'tool': 'uncertain-list', 'status_filter': args.status, 'count': len(shown), 'items': shown}
+
+
+def cmd_uncertain_resolve(args: argparse.Namespace) -> dict[str, Any]:
+    """Record what a person read. The candidate readings stay in the queue beside the decision."""
+    with _review_queue(args.queue_dir, write=True) as items:
+        for it in items:
+            if it['id'].lower() == args.id.strip().lower():
+                it.update(
+                    status='resolved',
+                    verified_reading=args.reading.strip(),
+                    verdict=args.verdict,
+                    verified_by=args.by,
+                    resolution_note=args.note,
+                    resolved_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
+                )
+                return {'tool': 'uncertain-resolve', 'item': it}
+        raise ValueError(f'No item {args.id} in {args.queue_dir}')
+
+
+def _relative_for_shell(path: str) -> str:
+    """Path from the current folder, so that a sheet never shows the user name in a home folder."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # another drive on Windows
+        return os.path.basename(path)
+
+
+def _shell_quote(text: str) -> str:
+    return '"' + re.sub(r'([\\"$`])', r'\\\1', text) + '"'
+
+
+def _resolve_commands(item: dict[str, Any], queue_dir: str) -> list[tuple[str, str]]:
+    """(reading, command) pairs, plus 'something else' and 'illegible', so the sheet never favors a guess."""
+    prefix = (
+        f'uv run {_shell_quote(_relative_for_shell(__file__))} uncertain-resolve '
+        f'--queue-dir {_shell_quote(_relative_for_shell(queue_dir))} --id {item["id"]}'
+    )
+    choices = [(r, 'confirmed') for r in item['readings']]
+    choices += [('SOMETHING ELSE', 'alternate'), ('[illegible]', 'still-illegible')]
+    return [(r, f'{prefix} --reading {_shell_quote(r)} --verdict {v}') for r, v in choices]
+
+
+_REVIEW_SHEET_CSS = '''
+:root { color-scheme: light dark; --bg: #f6f5ef; --card: #fffefb; --ink: #14342d; --muted: #52625a;
+  --line: #dbdacd; --mark: #faebd2; --mark-ink: #7a3e0d; --code: #ecebe2; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111816; --card: #18221f; --ink: #eee9dc; --muted: #9aa8a0;
+  --line: #2a3a35; --mark: #3b2a17; --mark-ink: #f3c485; --code: #202d29; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 18px 48px; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 920px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+h1 { margin: 0; font: 500 28px/1.15 Georgia, serif; }
+.muted, figcaption { color: var(--muted); font-size: 13px; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
+  display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.reading { font: 18px/1.45 Georgia, serif; }
+mark { background: var(--mark); color: var(--mark-ink); padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); }
+figure img { display: block; max-width: 100%; height: auto; margin-top: 6px; }
+figure.word img { width: min(100%, 420px); }
+p, dl, dd { margin: 0; }
+dl { display: grid; grid-template-columns: fit-content(30%) minmax(0, 1fr); gap: 8px 14px; align-items: baseline;
+  background: var(--code); border-radius: 8px; padding: 12px; }
+dt { font-weight: 600; overflow-wrap: anywhere; }
+code { font: 12px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+'''
+
+
+def _render_review_card(item: dict[str, Any], queue_dir: str) -> str:
+    esc = _review_html.escape
+    line, last = '', 0
+    for m in _UNCERTAIN_TOKEN_RE.finditer(item['line']):
+        line += esc(item['line'][last:m.start()]) + f'<mark>{esc(m.group(0))}</mark>'
+        last = m.end()
+    line += esc(item['line'][last:])
+
+    figures = ''
+    for kind, caption in (('word', 'The word, zoomed'), ('line', 'The full line (compare the letter shapes)')):
+        path = os.path.join(queue_dir, item['crops'].get(kind, ''))
+        if os.path.isfile(path):
+            with open(path, 'rb') as fh:
+                data = _review_base64.b64encode(fh.read()).decode('ascii')
+            figures += (
+                f'<figure class="{kind}"><figcaption>{caption}</figcaption>'
+                f'<img src="data:image/png;base64,{data}" alt="{caption}"></figure>'
+            )
+    if not figures:
+        figures = f'<p class="muted">No crop. Open the scan: {esc(item["image"])}</p>'
+
+    if item['status'] == 'resolved':
+        decision = f'<p>Read as <strong>{esc(item["verified_reading"])}</strong> ({esc(item["verdict"])}, by {esc(item["verified_by"])})</p>'
+    else:
+        commands = ''.join(
+            f'<dt>{esc(reading)}</dt><dd><code>{esc(command)}</code></dd>'
+            for reading, command in _resolve_commands(item, queue_dir)
+        )
+        decision = f'<p class="muted">Run the command beside the reading that matches the ink:</p><dl>{commands}</dl>'
+    note = f'<p class="muted">{esc(item["note"])}</p>' if item['note'] else ''
+    return (
+        f'<article><div><strong>{esc(item["id"])} · {esc(item["source_id"])}</strong> '
+        f'<span class="muted">{esc(item["image"])}</span></div>'
+        f'<div class="reading">{line}</div>{note}{figures}{decision}</article>'
+    )
+
+
+def cmd_uncertain_sheet(args: argparse.Namespace) -> dict[str, Any]:
+    """Write one self-contained HTML page: each unsure word, its line, and one command per reading."""
+    with _review_queue(args.queue_dir) as items:
+        shown = [it for it in items if args.status in ('all', it['status'])]
+        cards = ''.join(_render_review_card(it, args.queue_dir) for it in shown)
+    out = args.html_out or os.path.join(args.queue_dir, 'review.html')
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    page = (
+        '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>Handwriting review</title><style>{_REVIEW_SHEET_CSS}</style></head><body><main>'
+        '<div><h1>Handwriting review</h1><p class="muted">Read the ink before you read the suggestions. '
+        'Compare unsure letters with clear words on the same line. '
+        'Run the commands from the folder where this page was made.</p></div>'
+        f'{cards or "<p>No words to review.</p>"}</main></body></html>\n'
+    )
+    with open(out, 'w', encoding='utf-8') as fh:
+        fh.write(page)
+    return {'tool': 'uncertain-sheet', 'html': out, 'count': len(shown)}
 
 
 if __name__ == '__main__':

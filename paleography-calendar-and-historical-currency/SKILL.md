@@ -10,9 +10,10 @@ description: >-
   days (incl. 1700–1775 German Protestant Easter quirk); decodes 166 archaic
   causes of death, historic trades, kinship/legal traps, parish Latin, and
   7ber–Xber Old Style months; triangulates US/UK census birth windows; builds
-  deduplicated Batch API HTR JSONL manifests (batch-htr-manifest); and strips
+  deduplicated Batch API HTR JSONL manifests (batch-htr-manifest); strips
   PNG/JPEG metadata into anonymized copies (blind-htr-prep) for cross-provider
-  blind handwriting review under strict Zero-GenAI scan cleanup rules.
+  blind handwriting review under strict Zero-GenAI scan cleanup rules; and
+  queues unsure words for a person to read (uncertain-add, uncertain-sheet).
 ---
 
 # Paleography, Historical Calendars & Historical Currency
@@ -23,6 +24,7 @@ Primary genealogical manuscripts fail most often on **script misreadings, silent
 2. Decode **166 archaic causes of death, historic occupations, kinship/legal traps, parish Latin abbreviations, and Old Style months (`7ber–Xber`)** (`decode-archaic-term`).
 3. Compute exact **`[earliest_birth, latest_birth]`** intervals across US (`1790–1950`) & UK (`1841–1921`) censuses and vital records, applying the **UK 1841 age-rounding rule** (`+0..+4` years) and flagging **outlier records** (`est-birth-window`).
 4. Perform exact pre-decimal **British `£/s/d`/farthing/guinea/mark arithmetic** with order-of-magnitude era laborer-wage & probate-tier context (`currency-convert`).
+5. Queue **unsure handwritten words** for a person to read, with the ink beside each candidate reading (`uncertain-add`, `uncertain-list`, `uncertain-sheet`, `uncertain-resolve`).
 
 ## Dependencies
 - `uv` (to run `scripts/paleography_dates_cli.py`, Python 3.10+ stdlib-only, zero external dependencies)
@@ -239,3 +241,25 @@ uv run scripts/paleography_dates_cli.py blind-htr-prep \
 4. **Non-Destructive Zero-GenAI Scan Cleanup Rule:**
    - **Allowed (Deterministic Optics Only):** Non-destructive crop, deskew, lossless rotation, grayscale conversion, and gentle histogram/contrast stretching on a working copy (never overwriting the original SHA-256 scan).
    - **Strictly Forbidden on Handwriting, Numerals, Dates, or Printed Text:** **NEVER** run generative AI upscalers, neural super-resolution, diffusion enhancers, or inpainting on archival text — neural enhancers hallucinate plausible-looking wrong digits (`3` vs `8`, `1` vs `7`), invented cursive loops, and phantom diacritics!
+
+### 5. Human Review Queue for Uncertain Words (`uncertain-add`, `uncertain-sheet`, `uncertain-resolve`)
+A batch transcription and a blind second read both end with words that nobody is sure of. Do not pick the most plausible one. Queue it, and let a person read the ink:
+```bash
+# 1. Queue the line. Mark the word as the HTR prompts do: [?guess?], or [a|b], or [illegible]
+uv run scripts/paleography_dates_cli.py uncertain-add \
+  --queue-dir handwriting-review --source-id "1860 census, Springfield IL, line 22" \
+  --image scans/1860-page.jpg --line "Phillip [Dinkel|Dinkell], 14, male, born Ills" \
+  --box 485,1450,140,56
+
+# 2. Write one self-contained HTML page: zoomed word, full line, and one command per reading
+uv run scripts/paleography_dates_cli.py uncertain-sheet --queue-dir handwriting-review
+
+# 3. The person runs the command that matches the ink
+uv run scripts/paleography_dates_cli.py uncertain-resolve --queue-dir handwriting-review \
+  --id U001 --reading "Dinkel" --verdict confirmed
+```
+- **An agent must never run `uncertain-resolve` on its own reading.** The command records a decision by a person.
+- **The sheet does not favor a guess.** Every reading gets its own command, and so do "something else" and `[illegible]`.
+- **`uncertain-add` refuses a line without a marked word**, and it refuses an archive error page saved as `.jpg`.
+- **Crops are optional.** `--box x,y,w,h` takes pixels, or fractions of the page when all four numbers are 0 to 1. Cropping needs ImageMagick, or Pillow (`uv run --with pillow scripts/paleography_dates_cli.py ...`). Without them, the sheet names the scan to open. The original scan is never changed.
+- **Keep `--queue-dir` out of public repositories.** The queue and the sheet hold pieces of the records, and a record can name living people.
