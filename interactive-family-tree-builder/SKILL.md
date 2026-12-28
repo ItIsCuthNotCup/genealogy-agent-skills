@@ -4,7 +4,7 @@ description: >-
   Builds verifiable, privacy-safe, single-file interactive HTML Ahnentafel
   family trees, animated spatio-temporal diaspora/migration atlases, and
   GEDCOM 5.5.1 exports from researched genealogical data, paired with an
-  automated biological/chronological/provenance/living-privacy sanity auditor
+  automated age/chronological/provenance/living-privacy sanity auditor
   and the complete FamilySearch tactical search & positive-control
   zero-verification workflow. Features Ahnentafel numbering (root=1,
   father=2n, mother=2n+1), per-fact proof tiers & source links, distinct

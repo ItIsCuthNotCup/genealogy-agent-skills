@@ -9,7 +9,7 @@ description: >-
   Indeterminate) x Evidence (Direct/Indirect/Negative) matrix, enforces
   A/B/C/D probability ceilings, distinguishes Negative Evidence from
   UNVERIFIED_ZERO Absence of Evidence via positive controls, detects
-  biological/chronological/floating-subtree/living-privacy/citation anomalies
+  age/chronological/floating-subtree/living-privacy/citation anomalies
   in GEDCOM files, and generates First Reference Notes, Subsequent Short Notes,
   and Source List Entries.
 ---
