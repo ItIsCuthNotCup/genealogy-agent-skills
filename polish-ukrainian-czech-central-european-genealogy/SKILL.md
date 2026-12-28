@@ -100,6 +100,30 @@ uv run scripts/central_euro_cli.py decode-vital-terms \
 
 ---
 
+## Working Around a Missing Polish Parish Register
+A gap in the baptism book does not end the line. First find out which partition the parish was in, because each state made its own second set of records:
+
+| Partition | Second set to look for | What it can hold |
+|---|---|---|
+| **Prussian** (Posen, West Prussia, Pomerania) | ***Duplikaty / Kirchenbuchduplikate*.** From **1 June 1794** the *Allgemeines Landrecht* required Catholic and Protestant clergy to make certified copies of their registers and send them to the local court. The duty ended with the *Standesamt* on **1 October 1874**. | The same entries as the parish book. The copies became state property and went to the **State Archives**. The originals stayed with the **church** (parish or diocesan archive). A year that is missing in one set can survive in the other. [1] |
+| **Duchy of Warsaw / Russian** (Congress Poland) | **The second copy of the civil register.** Civil registration began on **1 May 1808**, in two copies. The second copy went to the court archive each year. [2] | The same entries. Early register years run from **1 May to 30 April**, so check two volumes. [1] |
+| **Duchy of Warsaw / Russian** (Congress Poland) | ***Alegata* (also *aneksy*).** These are the papers that a couple handed in to marry, kept from **1808**. They were filed with the second copy, at the end of the book or in a separate file. [2][3] | A **baptism extract** for the bride or groom, often from another parish, and death extracts for a former spouse. An extract from before 1808 can outlive the book it was copied from. |
+| **Duchy of Warsaw / Russian** (Congress Poland) | ***Akt znania* (act of notoriety).** A bride or groom who could not get a baptism record filed this sworn statement in its place (Napoleonic Code, art. 70–72). It sits in the *alegata*. [2] | Two witnesses state the person's name, residence, parents (if known), and time and place of birth, **and the reason why there is no baptism record**. |
+
+**How to use this for a gap in the baptisms:**
+1. List the children who should fall in the gap, from later marriages and deaths.
+2. Find each child's **marriage**. In Congress Poland, then ask the State Archive for the *alegata* of that place and year. They are often a separate unit in the inventory, and many are not online.
+3. In the Prussian partition, ask **both** the State Archive and the diocesan archive for the missing years.
+
+**Limits:**
+- *Alegata* are standard in inventories for the former Russian partition. For Galicia and Prussia they are missing as separate units, but single papers can sit between the pages of a register. [3]
+- Posen was part of the Duchy of Warsaw from 1807 to 1815. Look there for the civil registers from 1808 as well as the Prussian copies.
+- A copy can hold copying errors, and an *akt znania* rests on memory. In Łowicz (1808–1815) the most common reason for one was the distance to the birthplace, and a few of those distances were short. [2] Grade both below an original baptism entry.
+
+Sources: [1] State Archive in Bydgoszcz, [*Przewodnik Genealoga*](https://www.bydgoszcz.ap.gov.pl/wp-content/uploads/2024/11/Przewodnik-Genealoga-Archiwum-Panstwowe-w-Bydgoszczy.pdf), pp. 35–38. [2] G. Trafalski, [*Alegata – źródło do badań genealogicznych*](https://bazhum.muzhp.pl/media/texts/rocznik-lubelskiego-towarzystwa-genealogicznego/2014-tom-6/rocznik_lubelskiego_towarzystwa_genealogicznego-r2014-t6-s105-124.pdf), Rocznik Lubelskiego Towarzystwa Genealogicznego 6 (2014), pp. 105–124. [3] I. Dakiniewicz, [*Alegata*](https://pgsa.org/wp-content/uploads/2024/07/WhatAre-Alegata.pdf), Polish Genealogical Society of America.
+
+---
+
 ## Rate Limiting & Portal Access Notes
 - `scripts/central_euro_cli.py` enforces a strict cross-process `fcntl` lock at `1 req/s` (`/tmp/central_euro_ratelimit.lock`) across all HTTP requests, with exponential backoff on HTTP 429/5xx.
 - Never attempt to script around Incapsula (`szukajwarchiwach.gov.pl`), reCAPTCHA (`polona.pl`), broken SSL chains (`portafontium.eu`), or login-gated portals (`familysearch.org`); use the four `VERIFIED` CLI subcommands (`matricula`, `wikidata-placenames`, `kramerius-cz`, `archive-gazetteers`) for automated retrieval and open `DOCUMENTED` portals interactively in a browser.
