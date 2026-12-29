@@ -5,9 +5,9 @@ description: >-
   Székely, Csángó), Romanian (Old Kingdom Regat, Transylvania, Banat, Crișana,
   Maramureș, Bukovina, Dobruja), Moldovan (Bessarabia), Transylvanian Saxon
   (Siebenbürger Sachsen), Danube Swabian (Donauschwaben), and Upper Hungary /
-  Carpathian Basin lineages. Bundles a Python 3.10+ stdlib-only CLI querying
-  verified HTTP-200 live APIs — Matricula Online (Burgenland & Vojvodina/Subotica
-  parish registers), Wikidata MediaWiki API (multilingual hu/ro/de/sk/sr/uk/hr/en
+  Carpathian Basin lineages. Bundles a Python 3.10+ stdlib-only CLI that
+  makes Matricula Online search links for a person (Burgenland & Vojvodina/Subotica)
+  and queries verified HTTP-200 live APIs — Wikidata MediaWiki API (multilingual hu/ro/de/sk/sr/uk/hr/en
   village resolution + P625 coords), Europeana v2, and Internet Archive
   (Ortsfamilienbücher & 1873/1913 Helységnévtár) — paired with deterministic
   decoders for Hungarian SURNAME Given order, the -né married-woman trap
@@ -41,9 +41,9 @@ Tracing ancestors across the **Carpathian Basin, Lower Danube, and Bessarabia** 
 ## Quick Start (`uv run` Examples)
 
 ```bash
-# 1. Live query of Matricula Online for Burgenland / Vojvodina / Subotica parishes
+# 1. Make the Matricula Online search link (Burgenland / Vojvodina / Subotica). A person opens it: the terms prohibit scripts and AI agents
 uv run scripts/carpathian_danube_cli.py matricula-danube \
-  --place "Subotica" --fetch-books 2 --limit 5 --output /tmp/mat_subotica.json
+  --place "Subotica" --output /tmp/mat_subotica.json
 
 # 2. Resolve Carpathian/Danube place names across hu/ro/de/sk/sr/uk/hr/en + P625 coords
 uv run scripts/carpathian_danube_cli.py wikidata-carpathian \
@@ -76,7 +76,7 @@ uv run scripts/carpathian_danube_cli.py route-carpathian \
 
 | Resource / Portal | Status | Primary Holdings & Record Classes | Access Notes & Critical Caveats |
 | --- | --- | --- | --- |
-| **Matricula Online** (`data.matricula-online.eu` via `matricula-danube`) | `VERIFIED` (Live HTTP 200) | Digitized Catholic & Protestant parish books for **Burgenland** (pre-1921 Western Hungary: *Ev. A.B./H.B.* & *Rk. Pfarren*), **Subotica (*Szabadka*) & Bajmok (*Nagelsdorf*)** in Bács-Bodrog / Vojvodina, plus Vienna & Graz border dioceses. | Core Hungary, Transylvania, Romania, Moldova & Slovakia are **not** on Matricula. |
+| **Matricula Online** (`data.matricula-online.eu`, link from `matricula-danube`) | `DOCUMENTED` ([terms](https://data.matricula-online.eu/en/nutzungsbedingungen/): by hand only, no scripts or AI agents) | Digitized Catholic & Protestant parish books for **Burgenland** (pre-1921 Western Hungary: *Ev. A.B./H.B.* & *Rk. Pfarren*), **Subotica (*Szabadka*) & Bajmok (*Nagelsdorf*)** in Bács-Bodrog / Vojvodina, plus Vienna & Graz border dioceses. | Core Hungary, Transylvania, Romania, Moldova & Slovakia are **not** on Matricula. |
 | **Wikidata MediaWiki Action API** (`wikidata-carpathian`) | `VERIFIED` (Live HTTP 200) | Resolves towns & historical figures across `hu`, `ro`, `de`, `sk`, `sr`, `uk`, `hr`, `en` via `wbsearchentities` + `wbgetentities` (avoids WDQS SPARQL 429s) with `P625` coordinates, `P131` admin hierarchy & `P1566` GeoNames IDs. | Essential before any archive search: e.g., *Kolozsvár / Cluj-Napoca / Klausenburg*, *Temesvár / Timișoara / Temeschwar*, *Pozsony / Bratislava / Pressburg*. |
 | **Europeana Search API v2** (`europeana-danube`) | `VERIFIED` (Live HTTP 200) | Digitized collections across **Hungary** (1.05M+), **Romania** (532k+), **Moldova** (4.3k+), **Austria** (2.25M+), **Slovakia** (42k+), **Serbia** (83k+), **Croatia** (189k+), and **Ukraine** (5.4k+). | Filter with `--country` and `--media-type TEXT\|IMAGE`. |
 | **Internet Archive Texts** (`ia-danube-swabian`) | `VERIFIED` (Live HTTP 200) | Digitized **1873 & 1913 *Magyarország helységnévtára*** gazetteers, Danube Swabian ***Ortsfamilienbücher***, Transylvanian/Banat histories, and diaspora directories. | Use `--scope` (`danube-swabian-ofb`, `hungary-gazetteers`, `transylvania-banat`, `romania-moldova`, `upper-hungary-ruthenia`). |
@@ -135,7 +135,7 @@ When Greater Hungary was partitioned in 1918–1920, **local civil (*állami any
   - *Temesvár* = *Timișoara* = *Temeschwar* (*Temes* → *Timiș*)
   - *Brassó* = *Brașov* = *Kronstadt* (*Brassó* → *Brașov*)
   - *Nagyvárad* = *Oradea* = *Großwardein* (*Bihar* → *Bihor*)
-  - *Szabadka* = *Subotica* = *Maria-Theresiopel* (*Bács-Bodrog* → *Vojvodina, Serbia* — **live on Matricula!**)
+  - *Szabadka* = *Subotica* = *Maria-Theresiopel* (*Bács-Bodrog* → *Vojvodina, Serbia* — **on Matricula!**)
   - *Kassa* = *Košice* = *Kaschau* (*Abaúj-Torna* → *Slovakia*)
   - *Ungvár* = *Uzhhorod* (*Ung* → *Zakarpattia, Ukraine*)
 

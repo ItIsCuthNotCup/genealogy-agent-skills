@@ -2744,7 +2744,7 @@ GLOBAL_FREE_HANDOFF_REGIONS: dict[str, dict[str, Any]] = {
     'dach': {
         'label': 'Germany, Austria, Switzerland (DACH) & Former Eastern Territories',
         'step_1_free_live_cli_tools': [
-            'dach_archives_cli.py matricula (LIVE Matricula Online Catholic parish books!) + wikisource-bio + gnd-gazetteer + dnb-ofb + foko-lookup + kurrent-variants',
+            'dach_archives_cli.py matricula (Matricula Online link for a person: Catholic parish books!) + wikisource-bio + gnd-gazetteer + dnb-ofb + foko-lookup + kurrent-variants',
             'paleography_dates_cli.py feast-day (incl. 1700-1775 German Protestant Easter quirk in 1724/1744!) + batch-htr-manifest',
             'open_archives_cli.py wikitree-source-leads + openarch (Rhineland border)',
         ],

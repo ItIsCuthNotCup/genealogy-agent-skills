@@ -9,7 +9,7 @@
 """Stdlib-only CLI for Polish, Ukrainian, Czech, Slovak, Hungarian & Central European Genealogy.
 
 Live HTTP 200 API subcommands:
-  matricula            Search Matricula Online (data.matricula-online.eu) Catholic parish registers & books
+  matricula            Make a Matricula Online search link for a person (its terms prohibit programs)
   wikidata-placenames  Resolve multilingual historical town names via Wikidata MediaWiki API
   kramerius-cz         Search Czech National Library Kramerius 5 public directories & full-text OCR
   archive-gazetteers   Search Internet Archive for Central European gazetteers, schematismuses & directories
@@ -143,109 +143,28 @@ def strip_accents(text: str) -> str:
 
 
 # =============================================================================
-# 1. LIVE: Matricula Online (data.matricula-online.eu/en/suchen/)
+# 1. LINK: Matricula Online (data.matricula-online.eu/en/suchen/), for a person
 # =============================================================================
-def parse_matricula_parish_books(parish_url: str) -> dict:
-    """Fetch a Matricula parish page and extract register signature, type, date span & external links."""
-    html = rate_limited_fetch(parish_url, accept='text/html')
-    books: list[dict] = []
-    pattern = re.compile(
-        r'<tr>\s*<td[^>]*>.*?href="([^"]+)"[^>]*>.*?</a>.*?</td>\s*'
-        r'<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*</tr>'
-        r'(?:\s*<tr class="collapse"[^>]*>\s*<td[^>]*>(.*?)</td>\s*</tr>)?',
-        re.S,
-    )
-    for m in pattern.finditer(html):
-        viewer_path = m.group(1).strip()
-        signature = strip_tags(m.group(2))
-        register_type = strip_tags(m.group(3))
-        date_range = strip_tags(m.group(4))
-        details_html = m.group(5) or ''
-        details: dict[str, str] = {}
-        for dt_m in re.finditer(r'<dt>(.*?)</dt>\s*<dd>(.*?)</dd>', details_html, re.S):
-            k = strip_tags(dt_m.group(1))
-            v = strip_tags(dt_m.group(2))
-            if k:
-                details[k] = v
-        books.append({
-            'signature': signature,
-            'register_type': register_type,
-            'date_range': date_range,
-            'viewer_url': urllib_parse.urljoin('https://data.matricula-online.eu', viewer_path),
-            'details': details,
-        })
-
-    external_links: list[dict[str, str]] = []
-    if not books:
-        skip_hosts = (
-            'enable-javascript.com',
-            'icar-us.eu',
-            'wikimedia.at',
-            'matricula-online.eu',
-            'googletagmanager.com',
-        )
-        for ext_m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', html, re.S):
-            href = ext_m.group(1).strip()
-            if any(h in href for h in skip_hosts):
-                continue
-            label = strip_tags(ext_m.group(2))
-            if label:
-                external_links.append({'label': label, 'url': href})
-
-    return {'books': books, 'external_archive_links': external_links}
+MATRICULA_RULE = (
+    'Matricula permits searching by hand only: "Any automated or systematic retrieval is prohibited, in particular by '
+    'scripts, crawlers, scrapers, headless browsers or AI agents" '
+    '(https://data.matricula-online.eu/en/nutzungsbedingungen/). A person opens the link and picks the parish and the book.'
+)
 
 
 def cmd_matricula(args: argparse.Namespace) -> dict:
-    limit = max(1, min(args.limit, 50))
-    fetch_books = max(0, min(args.fetch_books, 5))
+    """Make the Matricula Online search link for a person. This opens nothing."""
     params = {'place': args.place, 'diocese': args.diocese}
-    url = MATRICULA_SEARCH_URL + '?' + urllib_parse.urlencode(params)
-    html = rate_limited_fetch(url, accept='text/html')
-
-    item_re = re.compile(
-        r'<a class="list-group-item list-group-item-action" href="([^"]+)"[^>]*>(.*?)</a>',
-        re.S,
-    )
-    results: list[dict] = []
-    for m in item_re.finditer(html):
-        href = m.group(1).strip()
-        inner = m.group(2)
-        title_m = re.search(r'<span class="text-primary">(.*?)</span>', inner, re.S)
-        meta_m = re.search(r'<span class="text-muted">(.*?)</span>', inner, re.S)
-        title = strip_tags(title_m.group(1)) if title_m else strip_tags(inner)
-        meta = strip_tags(meta_m.group(1)) if meta_m else ''
-        full_url = urllib_parse.urljoin('https://data.matricula-online.eu', href)
-        results.append({
-            'parish': title,
-            'jurisdiction_diocese': meta,
-            'url': full_url,
-            'path': href,
-        })
-        if len(results) >= limit:
-            break
-
-    books_fetched = 0
-    for rec in results:
-        if books_fetched >= fetch_books:
-            break
-        parsed = parse_matricula_parish_books(rec['url'])
-        rec['books'] = parsed['books']
-        rec['book_count'] = len(parsed['books'])
-        if parsed['external_archive_links']:
-            rec['external_archive_links'] = parsed['external_archive_links']
-        books_fetched += 1
-
     return {
         'source': 'Matricula Online (ICARUS)',
-        'status': 'VERIFIED_HTTP_200',
-        'query': {'place': args.place, 'diocese': args.diocese, 'url': url},
+        'status': 'LINK_FOR_A_PERSON',
+        'query': {**params, 'url': MATRICULA_SEARCH_URL + '?' + urllib_parse.urlencode(params)},
+        'access_rule': MATRICULA_RULE,
         'coverage_note': (
             'Strongest for Silesia/Wrocław (/en/polen/breslau/), Austrian Silesia/Teschen, Austria, '
             'Slovenia, Serbia, and Bosnia-Herzegovina; for Bohemia/Moravia use regional Czech archives '
             '(DOCUMENTED) and for Galicia/Congress Poland use AGAD/Szukaj w Archiwach/Geneteka (DOCUMENTED).'
         ),
-        'result_count': len(results),
-        'results': results,
     }
 
 
@@ -633,7 +552,7 @@ PARTITION_REGIONS = {
             '(via Szukaj w Archiwach, BaSIA, Poznan Project) and **Standesamt I in Berlin** / **EZAB Berlin** (Evangelical) / **Heimatortskarteien (HOK) Bayreuth** (17M+ expellee cards).'
         ),
         'archives': [
-            {'name': 'Matricula Online (/en/polen/breslau/ — FREE Wrocław/Silesia & Teschen registers)', 'cli': 'matricula', 'status': 'VERIFIED'},
+            {'name': 'Matricula Online (/en/polen/breslau/ — FREE Wrocław/Silesia & Teschen registers)', 'cli': 'matricula', 'status': 'DOCUMENTED (link for a person)'},
             {'name': 'Wikidata Multilingual Place-Name Resolver (German <-> Polish town names)', 'cli': 'wikidata-placenames', 'status': 'VERIFIED'},
             {'name': 'BaSIA (Wielkopolska / Posen indexed scans)', 'url': 'https://www.basia.famula.pl/', 'status': 'DOCUMENTED'},
             {'name': 'Szukaj w Archiwach (Polish State Archives — Prussian Standesamt)', 'url': 'https://www.szukajwarchiwach.gov.pl/', 'status': 'DOCUMENTED (Incapsula WAF)'},
@@ -683,7 +602,7 @@ PARTITION_REGIONS = {
         ),
         'archives': [
             {'name': 'Kramerius 5 — National Library of the Czech Republic (Chytilův adresář, místopis, full-text OCR)', 'cli': 'kramerius-cz', 'status': 'VERIFIED'},
-            {'name': 'Matricula Online (Austrian Silesia / Teschen & border parishes)', 'cli': 'matricula', 'status': 'VERIFIED'},
+            {'name': 'Matricula Online (Austrian Silesia / Teschen & border parishes)', 'cli': 'matricula', 'status': 'DOCUMENTED (link for a person)'},
             {'name': 'Wikidata Multilingual Place-Name Resolver (Czech <-> German town names)', 'cli': 'wikidata-placenames', 'status': 'VERIFIED'},
             {'name': 'MZA Brno — ActaPublica (Moravia)', 'url': 'https://www.mza.cz/actapublica/', 'status': 'DOCUMENTED (Interactive web portal)'},
             {'name': 'Porta Fontium (Plzeň / West Bohemia & Bavaria)', 'url': 'https://www.portafontium.eu/', 'status': 'DOCUMENTED (Open in browser; strict SSL chain)'},
@@ -873,7 +792,7 @@ PARTITION_REGIONS = {
             'Also check **Military Frontier (*Vojna Krajina*)** Orthodox/Catholic registers (Lika, Banija, Kordun, Slavonia) in Zagreb (HDA) and Vienna (Kriegsarchiv).'
         ),
         'archives': [
-            {'name': 'Matricula Online (select Croatian/Slavonian/Serbian/Bosnian border parishes)', 'cli': 'matricula', 'status': 'VERIFIED'},
+            {'name': 'Matricula Online (select Croatian/Slavonian/Serbian/Bosnian border parishes)', 'cli': 'matricula', 'status': 'DOCUMENTED (link for a person)'},
             {'name': 'Wikidata Multilingual Place-Name Resolver (Croatian <-> Italian <-> Hungarian <-> German)', 'cli': 'wikidata-placenames', 'status': 'VERIFIED'},
             {'name': 'ARHiNET — Croatian State Archives (Hrvatski državni arhiv)', 'url': 'https://arhinet.arhiv.hr/', 'status': 'DOCUMENTED'},
             {'name': 'FamilySearch Croatia Church Books (1516–1949)', 'url': 'https://www.familysearch.org/', 'status': 'DOCUMENTED (Login required)'},
@@ -1321,12 +1240,12 @@ def build_parser() -> argparse.ArgumentParser:
     # 1. matricula
     p_mat = sub.add_parser(
         'matricula',
-        help='Search Matricula Online (data.matricula-online.eu) for Catholic parish registers',
+        help='Make the Matricula Online search link for a person (opens nothing)',
     )
     p_mat.add_argument('--place', required=True, help='Parish or town name (e.g., Breslau, Teschen, Marburg)')
     p_mat.add_argument('--diocese', default='', help='Optional diocese filter')
-    p_mat.add_argument('--fetch-books', type=int, default=2, help='Fetch detailed book tables for top N parishes (0-5)')
-    p_mat.add_argument('--limit', type=int, default=15, help='Max parish matches (1-50, default 15)')
+    p_mat.add_argument('--fetch-books', type=int, default=2, help='No longer used: the command makes a link and opens nothing')
+    p_mat.add_argument('--limit', type=int, default=15, help='No longer used: the command makes a link and opens nothing')
     p_mat.add_argument('--output', required=True, help='Output UTF-8 JSON file path')
 
     # 2. wikidata-placenames
