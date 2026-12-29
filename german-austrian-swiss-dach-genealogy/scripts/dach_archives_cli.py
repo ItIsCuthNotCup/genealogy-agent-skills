@@ -7,7 +7,7 @@
 # dependencies = []
 # ///
 """CLI client & deterministic research toolkit for German, Austrian & Swiss (DACH) Genealogy:
-- Matricula Online (data.matricula-online.eu — live Catholic/parish register search & book inventory)
+- Matricula Online (data.matricula-online.eu — a search link for a person; the terms prohibit programs)
 - German Wikisource (de.wikisource.org/w/api.php — live ADB & BLKÖ biographical search & extracts)
 - DNB GND Gazetteer via lobid.org (lobid.org/gnd/search — live DACH places, persons, families)
   + Swiss GeoAdmin Swisstopo (api3.geo.admin.ch — live Swiss municipality / Bürgerort BFS verification)
@@ -114,100 +114,25 @@ def strip_tags(s: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. LIVE: Matricula Online (data.matricula-online.eu)
+# 1. LINK: Matricula Online (data.matricula-online.eu), for a person
 # ---------------------------------------------------------------------------
 
-def parse_matricula_parish_books(parish_url: str) -> dict:
-    """Fetch a Matricula parish page and extract register signature, type, date span, and external archive links."""
-    html = rate_limited_fetch(parish_url, accept='text/html')
-    books: list[dict] = []
-    pattern = re.compile(
-        r'<tr>\s*<td[^>]*>.*?href="([^"]+)"[^>]*>.*?</a>.*?</td>\s*'
-        r'<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*</tr>'
-        r'(?:\s*<tr class="collapse"[^>]*>\s*<td[^>]*>(.*?)</td>\s*</tr>)?',
-        re.S,
-    )
-    for m in pattern.finditer(html):
-        viewer_path = m.group(1).strip()
-        signature = strip_tags(m.group(2))
-        register_type = strip_tags(m.group(3))
-        date_range = strip_tags(m.group(4))
-        details_html = m.group(5) or ''
-        details: dict[str, str] = {}
-        for dt_m in re.finditer(r'<dt>(.*?)</dt>\s*<dd>(.*?)</dd>', details_html, re.S):
-            k = strip_tags(dt_m.group(1))
-            v = strip_tags(dt_m.group(2))
-            if k:
-                details[k] = v
-        books.append({
-            'signature': signature,
-            'register_type': register_type,
-            'date_range': date_range,
-            'viewer_url': urllib_parse.urljoin('https://data.matricula-online.eu', viewer_path),
-            'details': details,
-        })
-
-    external_links: list[dict[str, str]] = []
-    if not books:
-        skip_hosts = ('enable-javascript.com', 'icar-us.eu', 'wikimedia.at', 'matricula-online.eu', 'googletagmanager.com')
-        for ext_m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', html, re.S):
-            href = ext_m.group(1).strip()
-            if any(h in href for h in skip_hosts):
-                continue
-            label = strip_tags(ext_m.group(2))
-            if label:
-                external_links.append({'label': label, 'url': href})
-
-    return {'books': books, 'external_archive_links': external_links}
+MATRICULA_RULE = (
+    'Matricula permits searching by hand only: "Any automated or systematic retrieval is prohibited, in particular by '
+    'scripts, crawlers, scrapers, headless browsers or AI agents" '
+    '(https://data.matricula-online.eu/en/nutzungsbedingungen/). A person opens the link and picks the parish and the book.'
+)
 
 
-def query_matricula(place: str, diocese: str, fetch_books: int, limit: int) -> dict:
-    """Search Matricula Online for digitized parish registers across Austria, Germany, Poland/Silesia, Luxembourg, Italy."""
+def query_matricula(place: str, diocese: str) -> dict:
+    """Make the Matricula Online search link for a person. This opens nothing."""
     params = {'place': place, 'diocese': diocese}
-    url = 'https://data.matricula-online.eu/de/suchen/?' + urllib_parse.urlencode(params)
-    html = rate_limited_fetch(url, accept='text/html')
-
-    item_re = re.compile(
-        r'<a class="list-group-item list-group-item-action" href="([^"]+)"[^>]*>(.*?)</a>',
-        re.S,
-    )
-    results: list[dict] = []
-    for m in item_re.finditer(html):
-        href = m.group(1).strip()
-        inner = m.group(2)
-        title_m = re.search(r'<span class="text-primary">(.*?)</span>', inner, re.S)
-        meta_m = re.search(r'<span class="text-muted">(.*?)</span>', inner, re.S)
-        title = strip_tags(title_m.group(1)) if title_m else strip_tags(inner)
-        meta = strip_tags(meta_m.group(1)) if meta_m else ''
-        full_url = urllib_parse.urljoin('https://data.matricula-online.eu', href)
-        results.append({
-            'parish': title,
-            'jurisdiction_diocese': meta,
-            'url': full_url,
-            'path': href,
-        })
-        if len(results) >= limit:
-            break
-
-    books_fetched = 0
-    for rec in results:
-        if books_fetched >= fetch_books:
-            break
-        parsed = parse_matricula_parish_books(rec['url'])
-        rec['books'] = parsed['books']
-        rec['book_count'] = len(parsed['books'])
-        if parsed['external_archive_links']:
-            rec['external_archive_links'] = parsed['external_archive_links']
-        books_fetched += 1
-
     return {
         'portal': 'Matricula Online (ICARUS)',
-        'status': 'VERIFIED_LIVE',
-        'query': {'place': place, 'diocese': diocese},
-        'search_url': url,
-        'returned_count': len(results),
-        'books_fetched_parishes': books_fetched,
-        'results': results,
+        'status': 'LINK_FOR_A_PERSON',
+        'query': params,
+        'search_url': 'https://data.matricula-online.eu/de/suchen/?' + urllib_parse.urlencode(params),
+        'access_rule': MATRICULA_RULE,
         'archival_note': (
             'Matricula Online provides free digitized Catholic (and select Protestant/military) '
             'parish books across Austria, Germany (Bavaria, Münster, Paderborn, Passau, Augsburg, '
@@ -947,11 +872,11 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
 
     # 1. matricula
-    p_mat = sub.add_parser('matricula', help='Search Matricula Online for free digitized Catholic/parish books')
+    p_mat = sub.add_parser('matricula', help='Make the Matricula Online search link for a person (opens nothing)')
     p_mat.add_argument('--place', required=True, help='Parish or town name (e.g., Salzburg, Passau, Breslau)')
     p_mat.add_argument('--diocese', default='', help='Optional diocese filter')
-    p_mat.add_argument('--fetch-books', type=int, default=0, help='Fetch register book tables for top N parishes (default 0)')
-    p_mat.add_argument('--limit', type=int, default=20, help='Max parishes to return (default 20)')
+    p_mat.add_argument('--fetch-books', type=int, default=0, help='No longer used: the command makes a link and opens nothing')
+    p_mat.add_argument('--limit', type=int, default=20, help='No longer used: the command makes a link and opens nothing')
     p_mat.add_argument('--output', required=True, help='Output UTF-8 JSON file path')
 
     # 2. wikisource-bio
@@ -1010,7 +935,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'matricula':
-            data = query_matricula(args.place, args.diocese, args.fetch_books, args.limit)
+            data = query_matricula(args.place, args.diocese)
         elif args.command == 'wikisource-bio':
             data = query_wikisource_bio(args.query, args.collection, args.fetch_extracts, args.limit)
         elif args.command == 'gnd-gazetteer':

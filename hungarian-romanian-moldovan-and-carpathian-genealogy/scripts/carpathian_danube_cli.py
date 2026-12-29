@@ -9,7 +9,7 @@
 """Stdlib-only CLI for Hungarian, Romanian, Moldovan & Carpathian Basin Genealogy.
 
 Live HTTP-200 API subcommands (cross-process fcntl 1 req/s rate-limited):
-  matricula-danube      Search Matricula Online (data.matricula-online.eu/en/suchen/)
+  matricula-danube      Make a Matricula Online search link for a person (its terms prohibit programs)
                         for Burgenland, Vojvodina/Subotica & Danube-border registers
   wikidata-carpathian   Resolve Carpathian/Danube places & figures across hu, ro, de,
                         sk, sr, uk, hr, en + P625 coords via Wikidata MediaWiki API
@@ -150,7 +150,7 @@ def rate_limited_get_json(url: str, timeout: int = 30, retries: int = 3) -> dict
 
 
 # =============================================================================
-# Subcommand 1: matricula-danube (Live Matricula Online)
+# Subcommand 1: matricula-danube (Matricula Online link for a person)
 # =============================================================================
 MATRICULA_DIOCESE_ALIASES = {
     'burgenland-rk': '24',       # Burgenland: Rk. Pfarren | Österreich
@@ -164,113 +164,30 @@ MATRICULA_DIOCESE_ALIASES = {
 }
 
 
-def parse_matricula_parish_books(parish_url: str) -> dict:
-    """Fetch a Matricula parish page and extract register signature, type, date span & external links."""
-    html = rate_limited_fetch(parish_url, accept='text/html')
-    books: list[dict] = []
-    pattern = re.compile(
-        r'<tr>\s*<td[^>]*>.*?href="([^"]+)"[^>]*>.*?</a>.*?</td>\s*'
-        r'<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*</tr>'
-        r'(?:\s*<tr class="collapse"[^>]*>\s*<td[^>]*>(.*?)</td>\s*</tr>)?',
-        re.S,
-    )
-    for m in pattern.finditer(html):
-        viewer_path = m.group(1).strip()
-        signature = strip_tags(m.group(2))
-        register_type = strip_tags(m.group(3))
-        date_range = strip_tags(m.group(4))
-        details_html = m.group(5) or ''
-        details: dict[str, str] = {}
-        for dt_m in re.finditer(r'<dt>(.*?)</dt>\s*<dd>(.*?)</dd>', details_html, re.S):
-            k = strip_tags(dt_m.group(1))
-            v = strip_tags(dt_m.group(2))
-            if k:
-                details[k] = v
-        books.append({
-            'signature': signature,
-            'register_type': register_type,
-            'date_range': date_range,
-            'viewer_url': urllib_parse.urljoin('https://data.matricula-online.eu', viewer_path),
-            'details': details,
-        })
-
-    external_links: list[dict[str, str]] = []
-    if not books:
-        skip_hosts = (
-            'enable-javascript.com',
-            'icar-us.eu',
-            'wikimedia.at',
-            'matricula-online.eu',
-            'googletagmanager.com',
-        )
-        for ext_m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', html, re.S):
-            href = ext_m.group(1).strip()
-            if any(h in href for h in skip_hosts):
-                continue
-            label = strip_tags(ext_m.group(2))
-            if label:
-                external_links.append({'label': label, 'url': href})
-
-    return {'books': books, 'external_archive_links': external_links}
+MATRICULA_RULE = (
+    'Matricula permits searching by hand only: "Any automated or systematic retrieval is prohibited, in particular by '
+    'scripts, crawlers, scrapers, headless browsers or AI agents" '
+    '(https://data.matricula-online.eu/en/nutzungsbedingungen/). A person opens the link and picks the parish and the book.'
+)
 
 
 def cmd_matricula_danube(args: argparse.Namespace) -> dict:
+    """Make the Matricula Online search link for a person. This opens nothing."""
     place = args.place.strip()
     diocese_raw = args.diocese.strip()
     diocese = MATRICULA_DIOCESE_ALIASES.get(diocese_raw.lower(), diocese_raw)
     if not place and not diocese:
         raise ValueError('Provide at least --place or --diocese (e.g., --place "Eisenstadt" or --diocese subotica).')
 
-    limit = max(1, min(args.limit, 50))
-    fetch_books = max(0, min(args.fetch_books, 5))
-    params = {'place': place, 'diocese': diocese}
-    url = MATRICULA_SEARCH_URL + '?' + urllib_parse.urlencode(params)
-    html = rate_limited_fetch(url, accept='text/html')
-
-    item_re = re.compile(
-        r'<a class="list-group-item list-group-item-action" href="([^"]+)"[^>]*>(.*?)</a>',
-        re.S,
-    )
-    results: list[dict] = []
-    for m in item_re.finditer(html):
-        href = m.group(1).strip()
-        inner = m.group(2)
-        title_m = re.search(r'<span class="text-primary">(.*?)</span>', inner, re.S)
-        meta_m = re.search(r'<span class="text-muted">(.*?)</span>', inner, re.S)
-        title = strip_tags(title_m.group(1)) if title_m else strip_tags(inner)
-        meta = strip_tags(meta_m.group(1)) if meta_m else ''
-        full_url = urllib_parse.urljoin('https://data.matricula-online.eu', href)
-        results.append({
-            'parish': title,
-            'jurisdiction_diocese': meta,
-            'url': full_url,
-            'path': href,
-        })
-        if len(results) >= limit:
-            break
-
-    books_fetched = 0
-    for rec in results:
-        if books_fetched >= fetch_books:
-            break
-        parsed = parse_matricula_parish_books(rec['url'])
-        rec['books'] = parsed['books']
-        rec['book_count'] = len(parsed['books'])
-        if parsed['external_archive_links']:
-            rec['external_archive_links'] = parsed['external_archive_links']
-        books_fetched += 1
-
     return {
-        'status': 'VERIFIED_LIVE_HTTP_200',
+        'status': 'LINK_FOR_A_PERSON',
         'portal': 'Matricula Online (ICARUS)',
         'query': {'place': place, 'diocese': diocese, 'diocese_input': diocese_raw},
-        'search_url': url,
+        'search_url': MATRICULA_SEARCH_URL + '?' + urllib_parse.urlencode({'place': place, 'diocese': diocese}),
+        'access_rule': MATRICULA_RULE,
         'diocese_aliases': MATRICULA_DIOCESE_ALIASES,
-        'returned_count': len(results),
-        'books_fetched_parishes': books_fetched,
-        'results': results,
         'coverage_note': (
-            'Matricula Online provides live digitized registers for Burgenland (pre-1921 Western Hungary: '
+            'Matricula Online provides digitized registers for Burgenland (pre-1921 Western Hungary: '
             'Ev. A.B./H.B. & Rk. Pfarren), Subotica/Szabadka & Bajmok/Nagelsdorf (Bács-Bodrog / Vojvodina), '
             'and Austrian border dioceses. Core Hungary (1895+ civil & church books), Transylvania/Banat (ANR), '
             'Moldova (ANRM), and Slovakia (Štátne archívy) are NOT hosted on Matricula and sit in DOCUMENTED portals.'
@@ -1517,7 +1434,7 @@ CARPATHIAN_ROUTES: dict[str, dict] = {
         'portal_status': [
             {'portal': 'Arhivele Naționale ale României (arhivelenationale.ro / DJAN county branches)', 'status': 'DOCUMENTED (Portalul Arhivelor / official archive requests; ~100-year privacy)'},
             {'portal': 'FamilySearch Romania / Hungary Civil & Transylvania Parish Microfilms', 'status': 'DOCUMENTED (login required; affiliate viewing on many reels)'},
-            {'portal': 'Matricula Online — Subotica / Bajmok (Vojvodina / Bács-Bodrog)', 'status': 'VERIFIED (live HTTP 200 via matricula-danube)'},
+            {'portal': 'Matricula Online — Subotica / Bajmok (Vojvodina / Bács-Bodrog)', 'status': 'DOCUMENTED (link for a person via matricula-danube)'},
             {'portal': 'Vienna Hofkammerarchiv / Banater Akten & AKdFF OFBs', 'status': 'DOCUMENTED (onsite/printed/AKdFF catalog)'},
             {'portal': 'Wikidata / Europeana / Internet Archive (this CLI)', 'status': 'VERIFIED (live HTTP 200 via carpathian_danube_cli.py)'},
         ],
@@ -1589,7 +1506,7 @@ CARPATHIAN_ROUTES: dict[str, dict] = {
             {'portal': 'AKdFF (akdff.de — Danube Swabian OFBs & Sindelfingen archive)', 'status': 'DOCUMENTED (catalog & library / printed OFBs)'},
             {'portal': 'Vienna Hofkammerarchiv / Banater Akten', 'status': 'DOCUMENTED (onsite / Wilhelm & Kallbrunner volumes)'},
             {'portal': 'Heimatortskartei / Bundesarchiv Lastenausgleichsarchiv Bayreuth', 'status': 'DOCUMENTED (formal written family inquiry)'},
-            {'portal': 'Matricula Online — Burgenland & Subotica/Bajmok (Serbia)', 'status': 'VERIFIED (live HTTP 200 via matricula-danube)'},
+            {'portal': 'Matricula Online — Burgenland & Subotica/Bajmok (Serbia)', 'status': 'DOCUMENTED (link for a person via matricula-danube)'},
             {'portal': 'Internet Archive / Wikidata / Europeana (this CLI)', 'status': 'VERIFIED (live HTTP 200 via carpathian_danube_cli.py)'},
         ],
     },
@@ -1604,7 +1521,7 @@ CARPATHIAN_ROUTES: dict[str, dict] = {
             '1 Oct 1895–1918: Hungarian state civil registration (for Slovakia, kept in municipal Matričný úrad / regional archives; privacy closures ~100 years).',
             'Pre-1895: Slovak State Archives (Štátne archívy: Bratislava, Nitra, Banská Bystrica, Žilina, Levoča, Košice, Prešov) — Roman Catholic, Lutheran, Reformed, Greek-Catholic (Rusyn!), and Jewish registers (mostly digitized on FamilySearch!).',
             '1869 Hungarian Census: Best survival rate in Upper Hungary/Slovakia (especially Szepes, Sáros, Zemplén, Ung, Bereg)!',
-            'Burgenland: Live Catholic & Protestant books on Matricula Online!',
+            'Burgenland: Catholic & Protestant books on Matricula Online!',
         ],
         'naming_and_script_traps': [
             'Surnames appear in Latinized, Hungarianized, and Slavicized forms simultaneously (Kováč/Kovács, Horváth/Charvát, Szabó/Krajčír, Molnár/Mlynár).',
@@ -1613,7 +1530,7 @@ CARPATHIAN_ROUTES: dict[str, dict] = {
         ],
         'portal_status': [
             {'portal': 'Slovak State Archives (minv.sk) & FamilySearch Slovakia Church & Synagogue Books (1592–1930)', 'status': 'DOCUMENTED (login required; broad free FamilySearch indexing)'},
-            {'portal': 'Matricula Online — Burgenland (Rk. Pfarren & Ev. A.B./H.B.)', 'status': 'VERIFIED (live HTTP 200 via matricula-danube)'},
+            {'portal': 'Matricula Online — Burgenland (Rk. Pfarren & Ev. A.B./H.B.)', 'status': 'DOCUMENTED (link for a person via matricula-danube)'},
             {'portal': 'State Archives of Zakarpattia Oblast (Berehove/Uzhhorod)', 'status': 'DOCUMENTED (onsite / FamilySearch microfilms)'},
             {'portal': 'Wikidata / Europeana / Internet Archive (this CLI)', 'status': 'VERIFIED (live HTTP 200 via carpathian_danube_cli.py)'},
         ],
@@ -1706,12 +1623,12 @@ def build_parser() -> argparse.ArgumentParser:
     # 1. matricula-danube
     p_mat = sub.add_parser(
         'matricula-danube',
-        help='Live query of Matricula Online (Burgenland, Subotica/Vojvodina, Austrian border parishes)',
+        help='Make the Matricula Online search link for a person (Burgenland, Subotica/Vojvodina, Austrian border parishes)',
     )
     p_mat.add_argument('--place', default='', help='Place/parish name, e.g. "Eisenstadt", "Subotica", "Rust"')
     p_mat.add_argument('--diocese', default='', help='Optional diocese ID or alias (burgenland-rk, burgenland-ev, subotica, vojvodina, wien-rk, graz-seckau)')
-    p_mat.add_argument('--fetch-books', type=int, default=2, help='Fetch register book tables for top N parishes (0-5, default 2)')
-    p_mat.add_argument('--limit', type=int, default=10, help='Max parishes (1-50, default 10)')
+    p_mat.add_argument('--fetch-books', type=int, default=2, help='No longer used: the command makes a link and opens nothing')
+    p_mat.add_argument('--limit', type=int, default=10, help='No longer used: the command makes a link and opens nothing')
     p_mat.add_argument('--output', required=True, help='Output UTF-8 JSON file path')
 
     # 2. wikidata-carpathian
