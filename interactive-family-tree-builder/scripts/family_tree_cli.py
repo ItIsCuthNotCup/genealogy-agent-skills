@@ -68,11 +68,31 @@ def is_living_or_unknown(person: dict) -> bool:
     return True
 
 
+GENERATIONAL_SUFFIXES = {'jr', 'sr', 'ii', 'iii', 'iv'}
+
+
+def split_generational_suffix(name: str) -> tuple[str, str]:
+    """Split trailing generational suffixes off a name.
+
+    'John Smith Jr.' -> ('John Smith', 'Jr.'); 'John Smith, III' -> ('John Smith', 'III').
+    A lone token is never treated as a suffix.
+    """
+    tokens = (name or '').split()
+    suffix: list[str] = []
+    while len(tokens) > 1 and tokens[-1].strip('.,').lower() in GENERATIONAL_SUFFIXES:
+        suffix.insert(0, tokens.pop().rstrip(','))
+    if suffix:
+        tokens[-1] = tokens[-1].rstrip(',')
+    return ' '.join(tokens), ' '.join(suffix)
+
+
 def canonical_surname(name: str) -> str:
     cleaned = re.sub(r'\([^)]*\)', ' ', name or '').strip()
     cleaned = re.sub(r'\s+', ' ', cleaned)
     if not cleaned or cleaned.lower() in ('unknown', 'missing', '?'):
         return 'Unknown'
+    # Generational suffixes are not surnames: 'John Smith Jr.' -> 'Smith'
+    cleaned, _ = split_generational_suffix(cleaned)
     tokens = cleaned.split()
     if len(tokens) == 1:
         return tokens[0]
@@ -335,9 +355,10 @@ def build_gedcom_text(people_clean: list[dict], title: str) -> str:
         n = p['ahnentafel']
         sname = p['surname']
         full = p['name']
-        if sname != 'Unknown' and full.endswith(sname):
-            given = full[: -len(sname)].strip()
-            ged_name = f'{given} /{sname}/'
+        core, suffix = split_generational_suffix(full)
+        if sname != 'Unknown' and core.endswith(sname):
+            given = core[: -len(sname)].strip()
+            ged_name = f'{given} /{sname}/' + (f' {suffix}' if suffix else '')
         else:
             ged_name = full
         lines.append(f'0 @I{n}@ INDI')
